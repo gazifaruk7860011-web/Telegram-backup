@@ -32,6 +32,12 @@ The project targets API 35, has minimum API 23, and uses Java 17. From a termina
 
 In Android Studio, choose **Build > Generate Signed Bundle / APK > APK**, create or select a keystore, select the release build variant, then complete the signing wizard. Keep the keystore and passwords private and backed up separately; never commit signing keys.
 
+## Downloading the CI APK
+
+The GitHub Actions workflow builds and verifies an installable, debug-signed APK on pushes to `main`. Download the `backup-apk` artifact from the latest successful **Build Android backup APK** run; it contains `backup.apk` and is retained for 14 days. This debug APK is for personal testing, not Play Store distribution; use Android Studio's signed-release flow for a release key you control.
+
+The build workflow does not read GitHub secrets. Do not put the bot token in a GitHub Actions secret expecting it to configure the app: the APK deliberately contains no credentials. Enter the token and channel ID in the installed app, then explicitly enable backup.
+
 ## Important limits and recovery
 
 - Telegram's hosted Bot API currently limits bot file uploads to 50 MiB. Larger media is recorded as failed with an explanation and cannot be uploaded through this endpoint.
