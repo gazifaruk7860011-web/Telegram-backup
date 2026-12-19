@@ -62,10 +62,9 @@ public final class MainActivity extends Activity {
         explanation.setPadding(0, dp(10), 0, dp(18));
         content.addView(explanation);
 
-        addLabel(content, "Telegram Bot Token");
+        addLabel(content, "Telegram Bot Token (input is hidden)");
         tokenInput = new EditText(this);
         tokenInput.setSingleLine(true);
-        tokenInput.setHint("123456:bot-token");
         tokenInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         content.addView(tokenInput, matchWrap());
 
@@ -162,21 +161,35 @@ public final class MainActivity extends Activity {
     }
 
     private boolean saveOrCheckCredentials() {
-        String token = tokenInput.getText().toString().trim();
-        String channel = channelInput.getText().toString().trim();
-        if (!token.isEmpty() || !channel.isEmpty()) {
-            if (token.isEmpty() || channel.isEmpty()) {
-                toast("Enter both the bot token and channel ID.");
-                return false;
-            }
-            if (!saveEnteredCredentials()) return false;
-            tokenInput.setText("");
-            toast("Credentials saved securely. Requesting media access.");
-            return true;
+        String enteredToken = tokenInput.getText().toString().trim();
+        String enteredChannel = channelInput.getText().toString().trim();
+        String savedToken;
+        String savedChannel = secrets.getChannelId();
+        try {
+            savedToken = secrets.getToken();
+        } catch (Exception e) {
+            toast("Saved token cannot be decrypted. Enter and save it again.");
+            return false;
         }
-        if (credentialsExist()) return true;
-        toast("Enter both credentials and save them before enabling backup.");
-        return false;
+
+        String token = enteredToken.isEmpty() ? savedToken : enteredToken;
+        String channel = enteredChannel.isEmpty() ? savedChannel : enteredChannel;
+        if (token == null || token.isEmpty() || channel.isEmpty()) {
+            toast("Enter the bot token and channel ID, then save them before enabling backup.");
+            return false;
+        }
+        try {
+            if (!enteredToken.isEmpty()) secrets.saveToken(enteredToken);
+            if (!enteredChannel.isEmpty()) secrets.saveChannelId(enteredChannel);
+            if (!enteredToken.isEmpty()) tokenInput.setText("");
+            if (!enteredToken.isEmpty() || !enteredChannel.isEmpty()) {
+                toast("Credentials saved securely. Requesting media access.");
+            }
+            return true;
+        } catch (Exception e) {
+            toast("Could not save credentials: " + safeMessage(e));
+            return false;
+        }
     }
 
     private void onConsentChanged(boolean checked) {
