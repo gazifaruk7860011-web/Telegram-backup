@@ -2,6 +2,8 @@
 
 An Android app that uploads photos and videos visible through Android's MediaStore to a Telegram channel, only after the device user saves the bot/channel settings and explicitly enables backup.
 
+The launcher has a simple built-in media-backup icon. The user-provided photo was not available as a project image file, so it is not embedded.
+
 ## What it does
 
 - Uses Android's scoped media permissions (images and videos on Android 13+, selected-media access on Android 14+, and read-storage permission only on Android 12L and earlier). It does not request all-files access.
@@ -34,7 +36,9 @@ In Android Studio, choose **Build > Generate Signed Bundle / APK > APK**, create
 
 ## Downloading the CI APK
 
-The GitHub Actions workflow builds and verifies an installable, debug-signed APK on pushes to `main`. Download the `backup-apk` artifact from the latest successful **Build Android backup APK** run; it contains `backup.apk` and is retained for 14 days. This debug APK is for personal testing, not Play Store distribution; use Android Studio's signed-release flow for a release key you control.
+The GitHub Actions workflow builds and verifies an installable, debug-signed APK on pushes to `main`. Download the `backup-apk` artifact from the latest successful **Build Android backup APK** run; it contains `backup.apk` and is retained for 14 days. This debug APK is for personal testing, not Play Store distribution; use Android Studio's signed-release flow for a release key you control. If Android reports a signature conflict from an older differently-signed copy, uninstall that copy first, then install the new APK.
+
+To install manually, download the APK (not the project ZIP), open it in Android's Downloads/Files app, and allow that app to **Install unknown apps** if Android asks. The setting is per installer app and can be disabled again afterward.
 
 The build workflow does not read GitHub secrets. Do not put the bot token in a GitHub Actions secret expecting it to configure the app: the APK deliberately contains no credentials. Enter the token and channel ID in the installed app, then explicitly enable backup.
 
