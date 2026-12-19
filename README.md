@@ -17,7 +17,7 @@ The launcher has a simple built-in media-backup icon. The user-provided photo wa
 1. Create a bot with Telegram's official BotFather and keep its token private.
 2. Add the bot as an administrator/member allowed to post in your private channel.
 3. Find the channel's numeric ID (typically starts with `-100`) using a trusted method. A public channel username such as `@name` can also be used.
-4. Install and open the app, enter the token and channel ID, and tap **Save credentials**.
+4. Install and open the app, enter the token and channel ID, then tap **Save credentials** or turn on the consent checkbox to save both automatically.
 5. Read the consent text, turn on automatic backup, and grant the requested photo/video access. Android 14+ may offer selected photos/videos; only those items will be visible to the app. Notification permission is requested separately where supported.
 
 Credentials are entered at runtime in the installed app and are never compiled into the APK; this keeps the token out of source, Git, and build artifacts. The app does not upload until the device user explicitly enables consent. Turning backup off stops future work; **Turn off backup and remove saved token** also deletes the locally encrypted token.

@@ -57,7 +57,7 @@ public final class MainActivity extends Activity {
         content.addView(title);
 
         TextView explanation = new TextView(this);
-        explanation.setText("Back up media visible to this app to your Telegram channel. Nothing uploads until you save credentials and turn on backup. Android may limit access to selected photos/videos only.");
+        explanation.setText("Enter your bot token and channel ID, then save them or turn on backup to save them automatically. Nothing uploads until you grant media access and explicitly enable consent. Android may limit access to selected photos/videos only.");
         explanation.setTextSize(15);
         explanation.setPadding(0, dp(10), 0, dp(18));
         content.addView(explanation);
@@ -137,28 +137,53 @@ public final class MainActivity extends Activity {
     }
 
     private void saveCredentials() {
+        if (!saveEnteredCredentials()) {
+            toast("Enter both the bot token and channel ID.");
+            return;
+        }
+        tokenInput.setText("");
+        toast("Credentials saved securely on this device.");
+    }
+
+    private boolean saveEnteredCredentials() {
         String token = tokenInput.getText().toString().trim();
         String channel = channelInput.getText().toString().trim();
         if (token.isEmpty() || channel.isEmpty()) {
-            toast("Enter both the bot token and channel ID.");
-            return;
+            return false;
         }
         try {
             secrets.saveToken(token);
             secrets.saveChannelId(channel);
-            tokenInput.setText("");
-            toast("Credentials saved securely on this device.");
+            return true;
         } catch (Exception e) {
             toast("Could not save credentials: " + safeMessage(e));
+            return false;
         }
+    }
+
+    private boolean saveOrCheckCredentials() {
+        String token = tokenInput.getText().toString().trim();
+        String channel = channelInput.getText().toString().trim();
+        if (!token.isEmpty() || !channel.isEmpty()) {
+            if (token.isEmpty() || channel.isEmpty()) {
+                toast("Enter both the bot token and channel ID.");
+                return false;
+            }
+            if (!saveEnteredCredentials()) return false;
+            tokenInput.setText("");
+            toast("Credentials saved securely. Requesting media access.");
+            return true;
+        }
+        if (credentialsExist()) return true;
+        toast("Enter both credentials and save them before enabling backup.");
+        return false;
     }
 
     private void onConsentChanged(boolean checked) {
         if (checked) {
-            if (!credentialsExist()) {
+            if (!saveOrCheckCredentials()) {
                 pendingEnable = false;
                 consentCheck.setChecked(false);
-                toast("Save the bot token and channel ID first.");
                 return;
             }
             pendingEnable = true;
@@ -168,6 +193,16 @@ public final class MainActivity extends Activity {
             secrets.setConsented(false);
             BackupWorker.stop(this);
             refreshStatus();
+        }
+    }
+
+    private boolean credentialsExist() {
+        try {
+            String token = secrets.getToken();
+            return token != null && !token.isEmpty() && !secrets.getChannelId().isEmpty();
+        } catch (Exception e) {
+            toast("Saved token cannot be decrypted. Save it again.");
+            return false;
         }
     }
 
@@ -218,16 +253,6 @@ public final class MainActivity extends Activity {
         }
         toast("Backup enabled. Accessible media will now upload to the configured channel.");
         refreshStatus();
-    }
-
-    private boolean credentialsExist() {
-        try {
-            String token = secrets.getToken();
-            return token != null && !token.isEmpty() && !secrets.getChannelId().isEmpty();
-        } catch (Exception e) {
-            toast("Saved token cannot be decrypted. Save it again.");
-            return false;
-        }
     }
 
     private void confirmDisable() {
