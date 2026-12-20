@@ -22,7 +22,7 @@ Render's free web services may sleep while idle. The first upload after a sleep 
 ## Configure the Android app
 
 1. Download/install the APK built from this repository.
-2. Enter the Render service base URL (for example `https://your-service.onrender.com`) and the exact `DEVICE_API_KEY` from Render.
+2. The provided service URL is prefilled. Enter the exact `DEVICE_API_KEY` from Render.
 3. Tap **Save Render settings**, or enable the consent checkbox to save the settings and request Android media permissions.
 4. Grant Android photo/video access. Android 14+ may offer access to selected media only. Use **Back up now** to start a scan.
 

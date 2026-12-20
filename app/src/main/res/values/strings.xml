@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Media Backup</string>
+    <string name="default_render_service_url">https://telegram-media-backup-relay.onrender.com</string>
 </resources>

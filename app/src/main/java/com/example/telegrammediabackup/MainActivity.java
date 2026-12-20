@@ -47,7 +47,9 @@ public final class MainActivity extends Activity {
         buildScreen();
         consentCheck.setChecked(secrets.isConsented());
         initializing = false;
-        serverUrlInput.setText(secrets.getServerUrl());
+        String savedServerUrl = secrets.getServerUrl();
+        serverUrlInput.setText(savedServerUrl.isEmpty()
+                ? getString(R.string.default_render_service_url) : savedServerUrl);
         refreshStatus();
         if (secrets.isConsented()) BackupWorker.enqueueNow(this);
     }
