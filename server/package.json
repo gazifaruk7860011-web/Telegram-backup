@@ -1,0 +1,12 @@
+{
+  "name": "telegram-media-backup-relay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Small authenticated relay from the Android backup app to the Telegram Bot API.",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -31,7 +31,7 @@ final class TelegramUploader {
 
     private static final long TELEGRAM_BOT_API_LIMIT = 50L * 1024L * 1024L;
 
-    static void upload(ContentResolver resolver, String token, String channelId,
+    static void upload(ContentResolver resolver, String serverUrl, String deviceKey,
                        BackupStore.Item item, Progress progress) throws IOException {
         if (item.size <= 0) throw new UploadException("File size is unavailable or empty.", false);
         if (item.size > TELEGRAM_BOT_API_LIMIT) {
@@ -41,17 +41,20 @@ final class TelegramUploader {
         String boundary = "----MediaBackup" + Long.toHexString(System.nanoTime());
         HttpURLConnection connection = null;
         try {
-            connection = (HttpURLConnection) new URL("https://api.telegram.org/bot" + token + "/sendDocument")
-                    .openConnection();
+            URL endpoint = new URL(serverUrl + "/upload");
+            if (!"https".equalsIgnoreCase(endpoint.getProtocol())) {
+                throw new UploadException("Render server URL must use HTTPS.", false);
+            }
+            connection = (HttpURLConnection) endpoint.openConnection();
             connection.setRequestMethod("POST");
-            connection.setConnectTimeout(20_000);
-            connection.setReadTimeout(90_000);
+            connection.setConnectTimeout(30_000);
+            connection.setReadTimeout(180_000);
             connection.setDoOutput(true);
             connection.setChunkedStreamingMode(64 * 1024);
             connection.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+            connection.setRequestProperty("X-Device-Key", deviceKey);
 
             try (OutputStream raw = new BufferedOutputStream(connection.getOutputStream())) {
-                writeField(raw, boundary, "chat_id", channelId);
                 String safeName = item.name.replaceAll("[\\r\\n\\\\\"]", "_");
                 write(raw, "--" + boundary + "\r\n");
                 write(raw, "Content-Disposition: form-data; name=\"document\"; filename=\"" + safeName + "\"\r\n");
@@ -87,13 +90,6 @@ final class TelegramUploader {
         } finally {
             if (connection != null) connection.disconnect();
         }
-    }
-
-    private static void writeField(OutputStream output, String boundary, String name, String value) throws IOException {
-        write(output, "--" + boundary + "\r\n");
-        write(output, "Content-Disposition: form-data; name=\"" + name + "\"\r\n\r\n");
-        write(output, value);
-        write(output, "\r\n");
     }
 
     private static void write(OutputStream output, String value) throws IOException {

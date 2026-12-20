@@ -1,55 +1,45 @@
 # Telegram Media Backup
 
-An Android app that uploads photos and videos visible through Android's MediaStore to a Telegram channel, only after the device user saves the bot/channel settings and explicitly enables backup.
+Android app plus a small Node.js relay that keeps the Telegram bot token and channel ID on Render instead of storing them in the APK or typing them into the phone.
 
-The launcher has a simple built-in media-backup icon. The user-provided photo was not available as a project image file, so it is not embedded.
+The app only uploads after the device user explicitly enables consent and grants Android media access. It only sees files Android makes accessible to it.
 
-## What it does
+## Deploy the private Telegram relay on Render
 
-- Uses Android's scoped media permissions (images and videos on Android 13+, selected-media access on Android 14+, and read-storage permission only on Android 12L and earlier). It does not request all-files access.
-- Stores the bot token encrypted with an AES-GCM key held in Android Keystore. The channel ID is stored in app-private preferences. Neither is included in source or logs.
-- Scans accessible MediaStore items, deduplicates by media ID, size, and modification time, and tracks upload state locally.
-- Runs network-constrained background work every 15 minutes or more (Android controls the actual schedule), plus an on-device media-change observer while the app is open. WorkManager retries transient network/Telegram failures; the app has a manual retry button for failed items.
-- Uploads as Telegram documents, with foreground upload notification/progress.
+1. In Render, choose **New > Blueprint** and connect this repository. Render detects `render.yaml` and creates the `telegram-media-backup-relay` web service. The blueprint uses `server/` as its root directory.
+2. Before deploying, create a unique device key on a trusted computer: `openssl rand -hex 32`. This produces 64 hex characters. Keep it private.
+3. In the Render service's **Environment** settings, set these three values, then save and redeploy:
+   - `TELEGRAM_BOT_TOKEN`: the token from BotFather.
+   - `TELEGRAM_CHANNEL_ID`: the private channel ID, normally beginning `-100`.
+   - `DEVICE_API_KEY`: the random 64-character key you generated.
+4. Add the bot to the channel and allow it to post messages.
+5. After deployment, open `https://YOUR-SERVICE.onrender.com/health`. It should report `"ok": true`. Do not send secrets to GitHub, commit them to this repo, or paste them into chat.
 
-## Telegram setup
+Only the Render server reads the Bot Token and Channel ID. The Android app sends media to your Render service over HTTPS with the device key; the relay forwards it to Telegram. Anyone with the device key can use the relay, so keep it private and rotate it in Render if exposed. The relay limits uploads to Telegram's 50 MiB Bot API limit.
 
-1. Create a bot with Telegram's official BotFather and keep its token private.
-2. Add the bot as an administrator/member allowed to post in your private channel.
-3. Find the channel's numeric ID (typically starts with `-100`) using a trusted method. A public channel username such as `@name` can also be used.
-4. Install and open the app, enter the token and channel ID, then tap **Save credentials** or turn on the consent checkbox to save both automatically.
-5. Read the consent text, turn on automatic backup, and grant the requested photo/video access. Android 14+ may offer selected photos/videos; only those items will be visible to the app. Notification permission is requested separately where supported.
+Render's free web services may sleep while idle. The first upload after a sleep can take longer or time out; retry after the service wakes. Render plan availability and sleep behavior may change.
 
-Credentials are entered at runtime in the installed app and are never compiled into the APK; this keeps the token out of source, Git, and build artifacts. The app does not upload until the device user explicitly enables consent. Turning backup off stops future work; **Turn off backup and remove saved token** also deletes the locally encrypted token.
+## Configure the Android app
 
-## Build in Android Studio
+1. Download/install the APK built from this repository.
+2. Enter the Render service base URL (for example `https://your-service.onrender.com`) and the exact `DEVICE_API_KEY` from Render.
+3. Tap **Save Render settings**, or enable the consent checkbox to save the settings and request Android media permissions.
+4. Grant Android photo/video access. Android 14+ may offer access to selected media only. Use **Back up now** to start a scan.
 
-1. Open this project directory in current Android Studio.
-2. Install Android SDK Platform 35 and a compatible Android Gradle Plugin/Gradle version if prompted; sync the project.
-3. Select **Build > Build Bundle(s) / APK(s) > Build APK(s)**. The debug APK is under `app/build/outputs/apk/debug/`.
+The access key is encrypted on-device with Android Keystore. The app does not need the bot token or channel ID. The app shows server/Telegram error messages in its status; a wrong device key, missing Render settings, invalid bot token, or bot without channel posting permission will fail visibly.
 
-The project targets API 35, has minimum API 23, and uses Java 17. From a terminal with Android SDK Platform 35 installed, run `./gradlew assembleDebug` (Windows: `gradlew.bat assembleDebug`).
+## What the app does
 
-## Build a signed APK
+- Uses scoped media permissions (Android 13+: images/videos; Android 14+: selected-media access; Android 12L and earlier: read-storage). No all-files permission.
+- Uses WorkManager for network-constrained background runs (Android controls the exact timing; periodic work is not guaranteed to run every 15 minutes) and a media observer while the app is open.
+- Deduplicates accessible media, tracks upload state, displays progress, and supports retries.
+- Uses HTTPS for phone-to-Render and Render-to-Telegram traffic.
+- Does not recover permanently deleted media. It can only upload copies currently accessible through Android.
 
-In Android Studio, choose **Build > Generate Signed Bundle / APK > APK**, create or select a keystore, select the release build variant, then complete the signing wizard. Keep the keystore and passwords private and backed up separately; never commit signing keys.
+Telegram Bot API uploads are limited to 50 MiB per file. Android battery/network rules and a sleeping Render free service can delay background backups. If an upload is interrupted after Telegram receives it but before the app records success, the app may require manual retry; check the channel first to avoid a duplicate.
 
-## Downloading the CI APK
+## Build and install
 
-The GitHub Actions workflow builds and verifies an installable, debug-signed APK on pushes to `main`. Download the `backup-apk` artifact from the latest successful **Build Android backup APK** run; it contains `backup.apk` and is retained for 14 days. This debug APK is for personal testing, not Play Store distribution; use Android Studio's signed-release flow for a release key you control. If Android reports a signature conflict from an older differently-signed copy, uninstall that copy first, then install the new APK.
+Open the repository in Android Studio and build **Build > Build Bundle(s) / APK(s) > Build APK(s)**, or run `./gradlew assembleDebug` with Android SDK Platform 35 installed. The GitHub Actions workflow builds and signature-verifies a debug APK named `backup.apk`; download it from the `backup-apk` artifact of the latest successful **Build Android backup APK** workflow run (artifacts expire after 14 days).
 
-To install manually, download the APK (not the project ZIP), open it in Android's Downloads/Files app, and allow that app to **Install unknown apps** if Android asks. The setting is per installer app and can be disabled again afterward.
-
-The build workflow does not read GitHub secrets. Do not put the bot token in a GitHub Actions secret expecting it to configure the app: the APK deliberately contains no credentials. Enter the token and channel ID in the installed app, then explicitly enable backup.
-
-## Important limits and recovery
-
-- Telegram's hosted Bot API currently limits bot file uploads to 50 MiB. Larger media is recorded as failed with an explanation and cannot be uploaded through this endpoint.
-- Uploads require network access, valid bot/channel settings, and permission for the bot to post. Android battery/network policies can delay background runs.
-- The app backs up media currently accessible in MediaStore. It cannot restore files deleted before upload or recover permanently deleted media. It can only upload copies that remain accessible or are otherwise restored and indexed by Android.
-- Deduplication prevents repeat uploads during normal operation. If Android terminates an upload after Telegram accepts the file but before the app records success, the app flags the interrupted item for manual review rather than silently retrying; manually retrying such an item could create a second Telegram copy.
-- Uploaded files remain in Telegram if backup is later disabled. Manage Telegram-side retention separately.
-
-## Privacy
-
-Media is sent directly from the device to Telegram over HTTPS; the app does not copy media to another server. The local database stores MediaStore URIs, names, sizes, timestamps, status, and errors. Android permission revocation limits future access. Review your bot/channel access and Telegram's data handling before enabling uploads.
+Install the APK (not the source ZIP) from Android's Downloads/Files app. If prompted, enable **Install unknown apps** for that app. If Android reports a signing conflict with an older APK, uninstall the old app and install this one. For a release APK, use Android Studio's **Build > Generate Signed Bundle / APK** and keep your signing key private.

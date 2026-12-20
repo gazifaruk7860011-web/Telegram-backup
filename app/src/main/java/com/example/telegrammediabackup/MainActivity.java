@@ -24,11 +24,19 @@ import android.widget.Toast;
 public final class MainActivity extends Activity {
     private static final int PERMISSION_REQUEST = 100;
     private Secrets secrets;
-    private EditText tokenInput;
-    private EditText channelInput;
+    private EditText deviceKeyInput;
+    private EditText serverUrlInput;
     private CheckBox consentCheck;
     private TextView statusView;
     private ContentObserver mediaObserver;
+    private final Handler statusHandler = new Handler();
+    private final Runnable statusRefresh = new Runnable() {
+        @Override
+        public void run() {
+            refreshStatus();
+            statusHandler.postDelayed(this, 2500);
+        }
+    };
     private boolean pendingEnable;
     private boolean initializing = true;
 
@@ -39,7 +47,7 @@ public final class MainActivity extends Activity {
         buildScreen();
         consentCheck.setChecked(secrets.isConsented());
         initializing = false;
-        channelInput.setText(secrets.getChannelId());
+        serverUrlInput.setText(secrets.getServerUrl());
         refreshStatus();
         if (secrets.isConsented()) BackupWorker.enqueueNow(this);
     }
@@ -57,31 +65,31 @@ public final class MainActivity extends Activity {
         content.addView(title);
 
         TextView explanation = new TextView(this);
-        explanation.setText("Enter your bot token and channel ID, then save them or turn on backup to save them automatically. Nothing uploads until you grant media access and explicitly enable consent. Android may limit access to selected photos/videos only.");
+        explanation.setText("Your Telegram Bot Token and Channel ID stay in Render. Enter your deployed Render URL and its device access key here. Nothing uploads until you grant media access and explicitly enable consent.");
         explanation.setTextSize(15);
         explanation.setPadding(0, dp(10), 0, dp(18));
         content.addView(explanation);
 
-        addLabel(content, "Telegram Bot Token (input is hidden)");
-        tokenInput = new EditText(this);
-        tokenInput.setSingleLine(true);
-        tokenInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        content.addView(tokenInput, matchWrap());
+        addLabel(content, "Render service URL");
+        serverUrlInput = new EditText(this);
+        serverUrlInput.setSingleLine(true);
+        serverUrlInput.setHint("https://your-service.onrender.com");
+        serverUrlInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        content.addView(serverUrlInput, matchWrap());
 
-        addLabel(content, "Private Channel ID");
-        channelInput = new EditText(this);
-        channelInput.setSingleLine(true);
-        channelInput.setHint("-1001234567890 or @channel");
-        channelInput.setInputType(InputType.TYPE_CLASS_TEXT);
-        content.addView(channelInput, matchWrap());
+        addLabel(content, "Device access key (from Render)");
+        deviceKeyInput = new EditText(this);
+        deviceKeyInput.setSingleLine(true);
+        deviceKeyInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        content.addView(deviceKeyInput, matchWrap());
 
         Button save = new Button(this);
-        save.setText("Save credentials");
+        save.setText("Save Render settings");
         save.setOnClickListener(v -> saveCredentials());
         content.addView(save, matchWrap());
 
         consentCheck = new CheckBox(this);
-        consentCheck.setText("I consent to automatically upload accessible photos and videos to this Telegram channel.");
+        consentCheck.setText("I consent to automatically upload accessible photos and videos through my Render service to Telegram.");
         consentCheck.setPadding(0, dp(14), 0, dp(6));
         consentCheck.setOnCheckedChangeListener((button, checked) -> {
             if (!initializing) onConsentChanged(checked);
@@ -126,7 +134,7 @@ public final class MainActivity extends Activity {
         content.addView(statusView, matchWrap());
 
         Button disable = new Button(this);
-        disable.setText("Turn off backup and remove saved token");
+        disable.setText("Turn off backup and remove saved access key");
         disable.setOnClickListener(v -> confirmDisable());
         content.addView(disable, matchWrap());
 
@@ -136,60 +144,94 @@ public final class MainActivity extends Activity {
     }
 
     private void saveCredentials() {
-        if (!saveEnteredCredentials()) {
-            toast("Enter both the bot token and channel ID.");
+        if (!saveEnteredSettings()) {
             return;
         }
-        tokenInput.setText("");
-        toast("Credentials saved securely on this device.");
+        deviceKeyInput.setText("");
+        toast("Render settings saved securely on this device.");
     }
 
-    private boolean saveEnteredCredentials() {
-        String token = tokenInput.getText().toString().trim();
-        String channel = channelInput.getText().toString().trim();
-        if (token.isEmpty() || channel.isEmpty()) {
+    private boolean saveEnteredSettings() {
+        String deviceKey = deviceKeyInput.getText().toString().trim();
+        String serverUrl = normalizeServerUrl(serverUrlInput.getText().toString());
+        if (!validServerUrl(serverUrl)) {
+            toast("Enter a valid HTTPS Render URL, for example https://your-service.onrender.com.");
             return false;
         }
+        if (!deviceKey.isEmpty() && deviceKey.length() < 32) {
+            toast("Device access key must contain at least 32 characters.");
+            return false;
+        }
+        if (deviceKey.isEmpty()) {
+            try {
+                String saved = secrets.getDeviceKey();
+                if (saved == null || saved.length() < 32) {
+                    toast("Enter the DEVICE_API_KEY from Render (at least 32 characters).");
+                    return false;
+                }
+            } catch (Exception e) {
+                toast("Saved access key cannot be decrypted. Enter it again.");
+                return false;
+            }
+        }
         try {
-            secrets.saveToken(token);
-            secrets.saveChannelId(channel);
+            secrets.saveServerUrl(serverUrl);
+            if (!deviceKey.isEmpty()) secrets.saveDeviceKey(deviceKey);
             return true;
         } catch (Exception e) {
-            toast("Could not save credentials: " + safeMessage(e));
+            toast("Could not save Render settings: " + safeMessage(e));
             return false;
         }
     }
 
     private boolean saveOrCheckCredentials() {
-        String enteredToken = tokenInput.getText().toString().trim();
-        String enteredChannel = channelInput.getText().toString().trim();
-        String savedToken;
-        String savedChannel = secrets.getChannelId();
+        String enteredKey = deviceKeyInput.getText().toString().trim();
+        String serverUrl = normalizeServerUrl(serverUrlInput.getText().toString());
+        if (!validServerUrl(serverUrl)) {
+            toast("Enter the HTTPS Render service URL, for example https://your-service.onrender.com.");
+            return false;
+        }
+        if (!enteredKey.isEmpty() && enteredKey.length() < 32) {
+            toast("Device access key must contain at least 32 characters.");
+            return false;
+        }
         try {
-            savedToken = secrets.getToken();
+            if (!enteredKey.isEmpty()) secrets.saveDeviceKey(enteredKey);
         } catch (Exception e) {
-            toast("Saved token cannot be decrypted. Enter and save it again.");
+            toast("Could not save the device access key: " + safeMessage(e));
             return false;
         }
-
-        String token = enteredToken.isEmpty() ? savedToken : enteredToken;
-        String channel = enteredChannel.isEmpty() ? savedChannel : enteredChannel;
-        if (token == null || token.isEmpty() || channel.isEmpty()) {
-            toast("Enter the bot token and channel ID, then save them before enabling backup.");
-            return false;
+        if (enteredKey.isEmpty()) {
+            try {
+                String saved = secrets.getDeviceKey();
+                if (saved == null || saved.length() < 32) {
+                    toast("Enter the DEVICE_API_KEY from Render (at least 32 characters).");
+                    return false;
+                }
+            } catch (Exception e) {
+                toast("Saved access key cannot be decrypted. Enter it again.");
+                return false;
+            }
         }
         try {
-            if (!enteredToken.isEmpty()) secrets.saveToken(enteredToken);
-            if (!enteredChannel.isEmpty()) secrets.saveChannelId(enteredChannel);
-            if (!enteredToken.isEmpty()) tokenInput.setText("");
-            if (!enteredToken.isEmpty() || !enteredChannel.isEmpty()) {
-                toast("Credentials saved securely. Requesting media access.");
-            }
+            secrets.saveServerUrl(serverUrl);
+            deviceKeyInput.setText("");
+            toast("Render settings saved securely. Requesting media access.");
             return true;
         } catch (Exception e) {
-            toast("Could not save credentials: " + safeMessage(e));
+            toast("Could not save Render settings: " + safeMessage(e));
             return false;
         }
+    }
+
+    private String normalizeServerUrl(String value) {
+        String url = value.trim();
+        while (url.endsWith("/")) url = url.substring(0, url.length() - 1);
+        return url;
+    }
+
+    private boolean validServerUrl(String value) {
+        return value.matches("^https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?$");
     }
 
     private void onConsentChanged(boolean checked) {
@@ -206,16 +248,6 @@ public final class MainActivity extends Activity {
             secrets.setConsented(false);
             BackupWorker.stop(this);
             refreshStatus();
-        }
-    }
-
-    private boolean credentialsExist() {
-        try {
-            String token = secrets.getToken();
-            return token != null && !token.isEmpty() && !secrets.getChannelId().isEmpty();
-        } catch (Exception e) {
-            toast("Saved token cannot be decrypted. Save it again.");
-            return false;
         }
     }
 
@@ -271,13 +303,13 @@ public final class MainActivity extends Activity {
     private void confirmDisable() {
         new AlertDialog.Builder(this)
                 .setTitle("Turn off backup?")
-                .setMessage("This stops future uploads and deletes the saved bot token from this device. Existing Telegram uploads are not removed.")
+                .setMessage("This stops future uploads and deletes the saved device access key from this device. Existing Telegram uploads are not removed.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Turn off", (dialog, which) -> {
                     secrets.setConsented(false);
                     BackupWorker.stop(this);
-                    secrets.clearToken();
-                    tokenInput.setText("");
+                    secrets.clearDeviceKey();
+                    deviceKeyInput.setText("");
                     consentCheck.setChecked(false);
                     refreshStatus();
                 }).show();
@@ -296,6 +328,7 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refreshStatus();
+        statusHandler.postDelayed(statusRefresh, 2500);
         if (mediaObserver == null) {
             mediaObserver = new ContentObserver(new Handler()) {
                 @Override
@@ -311,6 +344,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        statusHandler.removeCallbacks(statusRefresh);
         if (mediaObserver != null) getContentResolver().unregisterContentObserver(mediaObserver);
         super.onPause();
     }

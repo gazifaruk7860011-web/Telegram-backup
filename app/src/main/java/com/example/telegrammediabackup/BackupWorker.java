@@ -68,10 +68,10 @@ public final class BackupWorker extends Worker {
 
         try {
             setForegroundAsync(foreground(context, "Checking accessible media", 0)).get();
-            String token = secrets.getToken();
-            String channelId = secrets.getChannelId();
-            if (token == null || token.isEmpty() || channelId.isEmpty()) {
-                secrets.setWorkerStatus("Credentials are missing. Save a bot token and channel ID in the app.");
+            String deviceKey = secrets.getDeviceKey();
+            String serverUrl = secrets.getServerUrl();
+            if (deviceKey == null || deviceKey.isEmpty() || serverUrl.isEmpty()) {
+                secrets.setWorkerStatus("Render server URL and device access key are missing. Save them in the app.");
                 return Result.failure();
             }
 
@@ -89,7 +89,7 @@ public final class BackupWorker extends Worker {
                         return Result.success();
                     }
                     try {
-                        TelegramUploader.upload(context.getContentResolver(), token, channelId, item,
+                        TelegramUploader.upload(context.getContentResolver(), serverUrl, deviceKey, item,
                                 (sent, total) -> {
                                     if (isStopped() || !secrets.isConsented()) {
                                         throw new java.io.IOException("Backup was stopped because consent was turned off.");
@@ -99,11 +99,11 @@ public final class BackupWorker extends Worker {
                                 });
                         store.setState(item.key, BackupStore.BACKED_UP, "", true);
                     } catch (TelegramUploader.UploadException e) {
-                                if (isStopped() || !secrets.isConsented()) {
-                                    store.setState(item.key, BackupStore.FAILED,
-                                            "Upload was interrupted. Check the Telegram channel before retrying.", false);
-                                    return Result.success();
-                                }
+                        if (isStopped() || !secrets.isConsented()) {
+                            store.setState(item.key, BackupStore.FAILED,
+                                    "Upload was interrupted. Check the Telegram channel before retrying.", false);
+                            return Result.success();
+                        }
                         boolean retry = e.retryable && item.attempts < 2;
                         store.setState(item.key, retry ? BackupStore.PENDING : BackupStore.FAILED,
                                 e.getMessage(), true);
